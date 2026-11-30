@@ -1,0 +1,21 @@
+{
+  "name": "sayaka-mission",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-30",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MISSIONS",
+        "class_name": "MissionStore"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "MissionStore"
+      ]
+    }
+  ]
+}
