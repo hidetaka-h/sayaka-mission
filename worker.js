@@ -33,7 +33,7 @@ const $=s=>document.getElementById(s);const admin=location.pathname==='/admin';i
 const fmt=n=>n.toLocaleString('ja-JP');
 function render(id,items,laps){$(id).innerHTML=items.map(x=>{let max=x.target*laps,p=Math.min(100,x.n/max*100),lap=Math.min(laps,Math.floor(x.n/x.target));return '<section><div class="line"><span>'+x.name+'</span><span class="'+(x.n>=max?'done':'')+'">'+fmt(x.n)+' / '+fmt(max)+'</span></div><div class="bar"><i style="width:'+p+'%"></i></div><small>'+(x.n>=max?'CLEAR！':'残り '+fmt(max-x.n)+' 個')+'　'+fmt(lap*x.pt)+' pt　'+(laps===2?lap+'/2周':'')+'</small></section>'}).join('')}
 function inputs(){if(!admin)return;$('rows').replaceChildren();for(const [key,name] of Object.entries(state.catalog)){let row=document.createElement('p'),label=document.createElement('label'),inp=document.createElement('input'),b=document.createElement('button');label.textContent=name;inp.type='number';inp.min=0;inp.max=100000;inp.value=state.counts[state.day]?.[key]||0;b.textContent='保存';b.onclick=()=>save('/api/correct',{day:state.day,gift:key,n:Number(inp.value)});row.append(label,inp,b);$('rows').append(row)}}
-async function refresh(force=false){if(busy)return;try{let r=await fetch('/api/state?day='+encodeURIComponent($('day').value),{cache:'no-store'});if(!r.ok)throw Error();state=await r.json();if(!loaded){for(let d of state.days){let o=document.createElement('option');o.value=d;o.textContent=d.slice(5).replace('-','/');$('day').append(o)}$('day').value=state.day;loaded=true;force=true}render('daily',state.daily,2);render('challenge',state.challenge,1);$('bonus').hidden=!['2026-12-01','2026-12-02'].includes(state.day);$('status').textContent=(state.live?.enabled?'LIVE自動集計（試験版）・ '+state.live.status:'手動同期')+' ・ '+new Date().toLocaleTimeString('ja-JP')+' 更新';$('liveDetail').textContent=(state.live?.status||'停止中')+(state.live?.unknown?' / 未照合ギフト：'+state.live.unknown:'');if(admin){const l=state.live||{};$('diagnostics').textContent='診断 v3｜受信 '+(l.received||0)+' 件 / ギフト通知 '+(l.giftEvents||0)+' 件 / 加算 '+(l.counted||0)+' 個'+(l.lastGift?'\n最終ギフト：'+l.lastGift:'')+(l.lastClose?'\n前回切断：'+l.lastClose:'')+(l.until?'\n有効期限：'+new Date(l.until).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'');}if(force)inputs()}catch(e){$('status').textContent='接続エラー・再試行中'}}
+async function refresh(force=false){if(busy)return;try{let r=await fetch('/api/state?day='+encodeURIComponent($('day').value),{cache:'no-store'});if(!r.ok)throw Error();state=await r.json();if(!loaded){for(let d of state.days){let o=document.createElement('option');o.value=d;o.textContent=d.slice(5).replace('-','/');$('day').append(o)}$('day').value=state.day;loaded=true;force=true}render('daily',state.daily,2);render('challenge',state.challenge,1);$('bonus').hidden=!['2026-12-01','2026-12-02'].includes(state.day);$('status').textContent=(state.live?.enabled?'LIVE自動集計（試験版）・ '+state.live.status:'手動同期')+' ・ '+new Date().toLocaleTimeString('ja-JP')+' 更新';$('liveDetail').textContent=(state.live?.status||'停止中')+(state.live?.unknown?' / 未照合ギフト：'+state.live.unknown:'');if(admin){const l=state.live||{};$('diagnostics').textContent='診断 v4｜受信 '+(l.received||0)+' 件 / ギフト通知 '+(l.giftEvents||0)+' 件 / 加算 '+(l.counted||0)+' 個'+(l.types?'\n通知内訳：'+Object.entries(l.types).map(([k,v])=>k+' '+v).join(' / '):'')+(l.lastGift?'\n最終ギフト：'+l.lastGift:'')+(l.lastClose?'\n前回切断：'+l.lastClose:'')+(l.until?'\n有効期限：'+new Date(l.until).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'');}if(force)inputs()}catch(e){$('status').textContent='接続エラー・再試行中'}}
 async function save(path,body){if(busy)return;const live=path.includes('/live/'),msg=$(live?'liveMessage':'message');const token=$('token').value;if(!token){msg.textContent='管理トークンを入力してください';$('token').focus();return;}busy=true;msg.textContent='処理中…';$('liveStart').disabled=true;$('liveStop').disabled=true;try{let r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(body)});let result;try{result=await r.json()}catch{throw Error('サーバーエラー HTTP '+r.status)}if(!r.ok)throw Error(result.error||'HTTP '+r.status);msg.textContent=live?(path.endsWith('/start')?'開始を受け付けました。接続状況を確認してください。':'停止しました'):'保存しました'}catch(e){msg.textContent=e.message||'保存に失敗'}finally{busy=false;$('liveStart').disabled=false;$('liveStop').disabled=false;await refresh(true)}}
 $('liveStart').onclick=()=>save('/api/live/start',{});$('liveStop').onclick=()=>save('/api/live/stop',{});$('day').onchange=()=>refresh(true);$('backup').onclick=()=>{if(!state)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state.counts)],{type:'application/json'}));a.download='sayaka-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};$('restore').onchange=async e=>{try{let data=JSON.parse(await e.target.files[0].text());if(confirm('現在の進捗を置き換えますか？'))await save('/api/restore',data)}catch(e){$('message').textContent='不正なファイル'}};refresh(true);setInterval(refresh,10000);
 </script></html>`;
@@ -42,12 +42,12 @@ export class MissionStore{
  this.sql.exec('CREATE TABLE IF NOT EXISTS live_cfg(k TEXT PRIMARY KEY,v INTEGER)');
  this.sql.exec('CREATE TABLE IF NOT EXISTS live_seen(id TEXT PRIMARY KEY)');
  this.sql.exec('CREATE TABLE IF NOT EXISTS live_diag(k TEXT PRIMARY KEY,v TEXT)');
- this.socket=null;this.connecting=false;this.liveStatus='停止中';this.unknown='';this.received=0;this.giftEvents=0;this.counted=0;this.lastGift='';this.lastClose='';this.lastFrame=0;this.retryAt=0;
+ this.socket=null;this.connecting=false;this.liveStatus='停止中';this.unknown='';this.received=0;this.giftEvents=0;this.counted=0;this.lastGift='';this.lastClose='';this.lastFrame=0;this.retryAt=0;this.eventTypes={};this.lastDiagAt=0;
  ctx.storage.transactionSync(()=>{if(!this.sql.exec("SELECT k FROM meta WHERE k='seed'").toArray().length){for(const [k,n] of Object.entries({cheer:600,crown:7,hammer:7}))this.sql.exec('INSERT INTO counts VALUES(?,?,?)','2026-11-30',k,n);this.sql.exec("INSERT INTO meta VALUES('seed')")}})}
  liveConfig(){return Object.fromEntries(this.sql.exec('SELECT k,v FROM live_cfg').toArray().map(r=>[r.k,r.v]));}
  setDiag(v){this.writeDiag('status',v);}
- writeDiag(k,v){this.sql.exec('INSERT INTO live_diag VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v',k,String(v).slice(0,180));}
- liveInfo(){const cfg=this.liveConfig();const enabled=(cfg.until||0)>Date.now();const last=this.sql.exec("SELECT v FROM live_diag WHERE k='status'").toArray()[0]?.v||'';const diag=Object.fromEntries(this.sql.exec("SELECT k,v FROM live_diag WHERE k!='status'").toArray().map(r=>[r.k,r.v]));return {enabled,status:enabled?(this.liveStatus==='停止中'?'接続待機中':this.liveStatus):(last.startsWith('停止：')?last:'停止中'),unknown:this.unknown,received:this.received,giftEvents:this.giftEvents,counted:this.counted,lastGift:this.lastGift||diag.lastGift||'',lastClose:this.lastClose||diag.lastClose||'',lastFrame:this.lastFrame,until:cfg.until||0};}
+ writeDiag(k,v){this.sql.exec('INSERT INTO live_diag VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v',k,String(v).slice(0,k==='types'?4000:180));}
+ liveInfo(){const cfg=this.liveConfig();const enabled=(cfg.until||0)>Date.now();const last=this.sql.exec("SELECT v FROM live_diag WHERE k='status'").toArray()[0]?.v||'';const diag=Object.fromEntries(this.sql.exec("SELECT k,v FROM live_diag WHERE k!='status'").toArray().map(r=>[r.k,r.v]));return {enabled,status:enabled?(this.liveStatus==='停止中'?'接続待機中':this.liveStatus):(last.startsWith('停止：')?last:'停止中'),unknown:this.unknown,received:this.received,giftEvents:this.giftEvents,counted:this.counted,lastGift:this.lastGift||diag.lastGift||'',lastClose:this.lastClose||diag.lastClose||'',lastFrame:this.lastFrame,types:Object.keys(this.eventTypes).length?this.eventTypes:JSON.parse(diag.types||'{}'),until:cfg.until||0};}
  setConfig(k,v){this.sql.exec('INSERT INTO live_cfg VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v',k,v);}
  closeLive(){const ws=this.socket;this.socket=null;if(ws)try{ws.close(1000,'stop')}catch{}}
  async stopLive(){this.setConfig('until',0);this.closeLive();this.liveStatus='停止中';this.setDiag('');await this.ctx.storage.deleteAlarm();}
@@ -87,6 +87,9 @@ export class MissionStore{
      for(const m of Array.isArray(frame)?frame:Array.isArray(frame.messages)?frame.messages:[frame]){
       this.received++;
       if(!m||typeof m!=='object')continue;
+      const eventType=String(m.type||m.event||m.method||'unknown').slice(0,70);
+      if(/^[a-zA-Z0-9_.-]+$/.test(eventType)&& (Object.hasOwn(this.eventTypes,eventType)||Object.keys(this.eventTypes).length<40))this.eventTypes[eventType]=(this.eventTypes[eventType]||0)+1;
+      if(['gift','WebcastGiftMessage'].includes(eventType)){m={...m,type:'WebcastGiftMessage',data:m.data||m.payload||m};}
       if(m.type==='WebcastGiftMessage'){
        this.giftEvents++;
        const d=m.data||{},gift=d.gift||d.giftDetails||{},common=d.common||{};
@@ -100,7 +103,7 @@ export class MissionStore{
       }
       if(m.type==='roomInfo'||m.type==='tiktok.connect')this.liveStatus='LIVE接続中';
       const g=parseGift(m,cfg.start,Date.now());
-      if(!g){if(m.type==='WebcastGiftMessage'){const d=m.data||{};this.lastGift+='（集計保留：連続中・時刻・ID等）';}continue;}
+      if(!g){if(m.type==='WebcastGiftMessage'){const d=m.data||{};this.lastGift+='（集計保留：連続中・時刻・ID等）';this.writeDiag('lastGift',this.lastGift);}continue;}
       this.liveStatus='LIVE接続中';
       if(!g.key){this.unknown=(g.name||'名称不明')+(g.giftId?' (ID '+g.giftId+')':'');continue;}
       this.ctx.storage.transactionSync(()=>{
@@ -110,11 +113,12 @@ export class MissionStore{
        this.counted+=g.n;
       });
      }
+    if(Date.now()-this.lastDiagAt>=5000){this.lastDiagAt=Date.now();this.writeDiag('types',JSON.stringify(this.eventTypes));}
     }catch{this.liveStatus='受信データ処理エラー';}
    });
    ws.addEventListener('close',evt=>{
     if(this.socket!==ws)return;this.socket=null;
-    this.lastClose=String(evt.code);this.writeDiag('lastClose',this.lastClose);this.liveStatus=evt.code===4404?'配信待ち':'接続終了（'+evt.code+'）・再接続待ち';this.retryAt=Date.now()+([4429,4555].includes(evt.code)?120000:10000);
+    this.writeDiag('types',JSON.stringify(this.eventTypes));this.lastClose=String(evt.code);this.writeDiag('lastClose',this.lastClose);this.liveStatus=evt.code===4404?'配信待ち':'接続終了（'+evt.code+'）・再接続待ち';this.retryAt=Date.now()+([4429,4555].includes(evt.code)?120000:10000);
     if([4400,4401,4403].includes(evt.code)){const reasons={4400:'接続オプション不正',4401:'Euler APIキー認証失敗',4403:'Euler接続権限なし'};this.setDiag('停止：'+reasons[evt.code]+' ('+evt.code+')');this.setConfig('until',0);this.ctx.waitUntil(this.ctx.storage.deleteAlarm());}
    });
    ws.addEventListener('error',()=>{if(this.socket===ws){this.closeLive();this.liveStatus='接続エラー・再試行待ち';}});
@@ -131,7 +135,7 @@ export class MissionStore{
  if(this.liveConfig().until>Date.now())return json({ok:true});
  this.closeLive();const now=Date.now();
  this.ctx.storage.transactionSync(()=>{this.setConfig('start',now);this.setConfig('until',Math.min(now+8*3600000,Date.parse('2026-12-04T00:00:00+09:00')));});
- this.unknown='';this.received=0;this.giftEvents=0;this.counted=0;this.lastGift='';this.lastClose='';this.lastFrame=0;this.retryAt=0;this.sql.exec("DELETE FROM live_diag WHERE k!='status'");this.liveStatus='接続待機中';this.setDiag('');await this.ctx.storage.setAlarm(now+1000);return json({ok:true});
+ this.unknown='';this.received=0;this.giftEvents=0;this.counted=0;this.lastGift='';this.lastClose='';this.lastFrame=0;this.retryAt=0;this.eventTypes={};this.lastDiagAt=0;this.sql.exec("DELETE FROM live_diag WHERE k!='status'");this.liveStatus='接続待機中';this.setDiag('');await this.ctx.storage.setAlarm(now+1000);return json({ok:true});
  }
  if(u.pathname==='/api/live/stop'){await this.stopLive();return json({ok:true});}
  try{let raw=await req.text();if(raw.length>10000)throw Error();let p=JSON.parse(raw);let valid=(d,k,n)=>Object.hasOwn(days,d)&&Object.hasOwn(gifts,k)&&Number.isInteger(n)&&n>=0&&n<=100000;
